@@ -13,7 +13,8 @@ const { drivers, racePredictions, races } = schema;
  *
  * Writes nothing unless the whole file is good: every race's probabilities sum
  * to 1, every driver is in that race's rows in ml/data/features.csv (the field
- * the model was given), and every race is a grand prix we have. It is written in one
+ * the model was given), and every race is a grand prix we have. A driver with
+ * no drivers row yet (a stand-in) is skipped with a warning. It is written in one
  * statement, then the race pages are refreshed through
  * /api/revalidate, which needs SITE_URL and CRON_SECRET. Without them the
  * import still stands; press "Refresh race pages" in /admin instead.
@@ -57,9 +58,12 @@ async function main() {
     if (!race) problems.push(`${slug}: no such race`);
     else if (race.type !== 'GRAND_PRIX') problems.push(`${slug}: is a ${race.type}, not a grand prix`);
   }
-  for (const code of codes) {
-    if (!driverIdByCode.has(code)) problems.push(`${code}: no such driver`);
-  }
+  // A stand-in who qualified before their first race is imported has no
+  // drivers row yet. Skip their row instead of losing the whole race's
+  // forecast: the rest still sums to nearly 1.
+  const unknown = codes.filter((code) => !driverIdByCode.has(code));
+  for (const code of unknown) console.warn(`${code}: no such driver, skipped`);
+  const known = rows.filter((row) => driverIdByCode.has(row.driver_code));
 
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
@@ -69,7 +73,7 @@ async function main() {
   // One statement, so all of it or none of it.
   await db
     .insert(racePredictions)
-    .values(rows.map((row) => ({
+    .values(known.map((row) => ({
       raceId: raceIdBySlug.get(row.race_slug)!.id,
       driverId: driverIdByCode.get(row.driver_code)!,
       winProbability: row.win_probability,
@@ -79,7 +83,7 @@ async function main() {
       target: [racePredictions.raceId, racePredictions.driverId, racePredictions.modelVersion],
       set: { winProbability: sql`excluded.win_probability`, generatedAt: sql`now()` },
     });
-  console.log(`${rows.length} predictions for ${slugs.length} race(s) written.`);
+  console.log(`${known.length} predictions for ${slugs.length} race(s) written.`);
 
   await revalidate();
   process.exit(0);
