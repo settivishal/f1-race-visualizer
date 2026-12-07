@@ -4,13 +4,14 @@ import { buttonClasses } from '@/components/ui/button';
 import { CELL, Entrant, FIRST, LAST, ResultsTable, Row, ShareBar } from '@/components/ui/results-table';
 import { PageContainer } from '@/components/ui/page-container';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Champions } from '@/components/home/champions';
 import { ChampionshipFight } from '@/components/home/championship-fight';
 import { HeroReplay } from '@/components/home/hero-replay';
 import { LatestResult } from '@/components/home/latest-result';
 import { SeasonPulse } from '@/components/home/season-pulse';
 import { SeasonStatus, type ScheduledRace } from '@/components/home/season-status';
 import {
-  getActiveSeason, getDriverStandings, getFeaturedRace, getLatestResult,
+  getActiveSeason, getChampions, getDriverStandings, getFeaturedRace, getLatestResult,
   getSeasonPulse, getSeasonSchedule,
 } from '@/lib/queries';
 import { seasonRoundLabel } from '@/lib/schedule';
@@ -47,7 +48,13 @@ export default function Home() {
 
       <PageContainer className="py-14">
       {/* Each section streams on its own, so a slow standings query cannot hold
-          up the featured race or the hero above it. */}
+          up the featured race or the hero above it. No fallback for the
+          champions: most of a season has none, and a placeholder would hold
+          open a gap that closes on nothing. */}
+      <Suspense fallback={null}>
+        <SeasonChampions />
+      </Suspense>
+
       <Suspense fallback={<Skeleton className="h-44 w-full" />}>
         <SeasonProgress />
       </Suspense>
@@ -177,18 +184,26 @@ async function Pulse() {
   return <SeasonPulse season={season} rounds={await getSeasonPulse(season)} />;
 }
 
+async function SeasonChampions() {
+  const season = await getActiveSeason();
+  const { driver, constructor } = await getChampions(season);
+  return <Champions season={season} driver={driver ?? null} constructor={constructor ?? null} />;
+}
+
 /**
- * The title race. `remaining` counts what is scheduled and not yet run, which
+ * The title race. Once the drivers' title is decided it has run its course
+ * and the champions section above says the rest. `remaining` counts what is scheduled and not yet run, which
  * the stored calendar makes a fact rather than an estimate.
  */
 async function TitleRace() {
   const season = await getActiveSeason();
-  const [{ driverStandings }, { races }] = await Promise.all([
+  const [{ driverStandings }, { races }, champions] = await Promise.all([
     getDriverStandings(season),
     getSeasonSchedule(season),
+    getChampions(season),
   ]);
 
-  if (driverStandings.length === 0) return null;
+  if (driverStandings.length === 0 || champions.driver) return null;
 
   // Cancelled rounds are not "remaining": no points will be scored at a race
   // that is not going to happen.

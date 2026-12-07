@@ -786,3 +786,56 @@ describe('scoredRaces', () => {
     expect(data.scoredRaces).toEqual([]);
   });
 });
+
+describe('champions', () => {
+  type Champions = {
+    champions: {
+      driver: { driver: { code: string }; team: { name: string; color: string | null }; points: number; gap: number; raceSlug: string; raceName: string; grandsPrixLeft: number } | null;
+      constructor: { team: { name: string }; points: number; gap: number; raceSlug: string } | null;
+    };
+  };
+  const query = `query { champions(season: 2025) {
+    driver { driver { code } team { name color } points gap raceSlug raceName grandsPrixLeft }
+    constructor { team { name } points gap raceSlug }
+  } }`;
+
+  // Inserts a round-2 grand prix with the given status after the fixture's round 1.
+  const addRound2 = async (status: 'SCHEDULED' | 'CANCELLED') => {
+    const [meeting] = await db.insert(dbSchema.meetings).values({
+      seasonYear: 2025, round: 2, name: 'Second Grand Prix', country: 'X',
+      startDate: new Date('2025-03-14T00:00:00Z'), openf1MeetingKey: 2502,
+    }).returning();
+    await db.insert(dbSchema.races).values({
+      meetingId: meeting.id, type: 'GRAND_PRIX', slug: '2025-second',
+      date: new Date('2025-03-16T14:00:00Z'), laps: 1, openf1SessionKey: 2502, status,
+    });
+  };
+
+  it('names the race after which nobody could catch the leader', async () => {
+    // Sprint first (NOR 8, LEC 7, a grand prix still to run), then the grand
+    // prix: LEC 32 to 8 with nothing left.
+    const { champions } = await run<Champions>(query);
+    expect(champions.driver).toEqual({
+      driver: { code: 'LEC' }, team: { name: 'Ferrari', color: '#E8002D' },
+      points: 32, gap: 24, raceSlug: '2025-test', raceName: 'Test Grand Prix', grandsPrixLeft: 0,
+    });
+    expect(champions.constructor).toEqual({ team: { name: 'Ferrari' }, points: 32, gap: 24, raceSlug: '2025-test' });
+  });
+
+  it('leaves a title open while a round still to run could close the gap', async () => {
+    const { champions } = await rollingBack(async () => {
+      await addRound2('SCHEDULED');
+      return run<Champions>(query);
+    });
+    // 24 clear with 25 (drivers) and 43 (constructors) still to race for.
+    expect(champions).toEqual({ driver: null, constructor: null });
+  });
+
+  it('does not count a cancelled round as points still available', async () => {
+    const { champions } = await rollingBack(async () => {
+      await addRound2('CANCELLED');
+      return run<Champions>(query);
+    });
+    expect(champions.driver?.raceSlug).toBe('2025-test');
+  });
+});

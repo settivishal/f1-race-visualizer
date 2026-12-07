@@ -8,6 +8,11 @@ type CareerTotals {
   wins: Int!
 }
 
+type Champions {
+  constructor: ConstructorChampion
+  driver: DriverChampion
+}
+
 type Circuit {
   country: String
   ergastId: String!
@@ -20,6 +25,15 @@ type Circuit {
   name: String!
   races: [Race!]!
   turns: Int
+}
+
+type ConstructorChampion {
+  gap: Float!
+  grandsPrixLeft: Int!
+  points: Float!
+  raceName: String!
+  raceSlug: String!
+  team: Team!
 }
 
 type ConstructorStanding {
@@ -44,6 +58,16 @@ type Driver {
   latestTeam: Team
   name: String!
   number: Int
+}
+
+type DriverChampion {
+  driver: Driver!
+  gap: Float!
+  grandsPrixLeft: Int!
+  points: Float!
+  raceName: String!
+  raceSlug: String!
+  team: Team!
 }
 
 type DriverLapTimes {
@@ -198,6 +222,7 @@ enum PulseRoundStatus {
 
 type Query {
   activeSeason: Int!
+  champions(season: Int!): Champions!
   circuit(ergastId: String!): Circuit
   circuits: [Circuit!]!
   constructorStandings(season: Int!): [ConstructorStanding!]!
