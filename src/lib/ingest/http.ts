@@ -10,6 +10,12 @@ import type { Throttle } from './throttle';
 const MAX_ATTEMPTS = 4;
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 
+// Jolpica's Cloudflare answers Node's default User-Agent with 403 (seen Nov 2026).
+const USER_AGENT_HEADERS = {
+  accept: 'application/json',
+  'user-agent': 'RaceLines (+https://github.com/settivishal/f1-race-visualizer)',
+};
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createJsonClient({
@@ -32,7 +38,7 @@ export function createJsonClient({
 
     let lastError: Error | undefined;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const response = await throttle(() => fetch(url, { headers: { accept: 'application/json' } }));
+      const response = await throttle(() => fetch(url, { headers: USER_AGENT_HEADERS }));
       if (response.ok) return response.json();
       if (response.status === 404 && emptyOn404) return [];
 
