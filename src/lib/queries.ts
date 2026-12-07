@@ -7,6 +7,7 @@ import {
   DriverProfileDocument,
   HeadToHeadDocument,
   HeroReplayDocument,
+  ChampionsDocument,
   HomeLineupDocument,
   LatestResultDocument,
   PredictionScorecardDocument,
@@ -266,6 +267,16 @@ export async function getLatestResult() {
 
   const { latestRace } = await executeQuery(LatestResultDocument);
   return latestRace;
+}
+
+/** The home page's champions section. A result or an import can decide a title. */
+export async function getChampions(season: number) {
+  'use cache';
+  cacheTag('race', 'standings');
+  cacheLife('days');
+
+  const { champions } = await executeQuery(ChampionsDocument, { season });
+  return champions;
 }
 
 export async function getSeasonPulse(season: number) {

@@ -1,7 +1,8 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import {
   driverTeamAssignments, drivers, meetings, raceResults, races, raceStatus, teamSeasons, teams,
 } from '@/db/schema';
+import { clinchedAt, maxRoundPoints, type ScoredRound, type Title } from '@/lib/championship';
 import { builder } from '../builder';
 import { resultTotals } from './aggregates';
 import { Driver, Team, withSeasonColor, seasonColorSql } from './entity';
@@ -301,6 +302,131 @@ builder.queryField('seasonPulse', (t) =>
           teamColor: run ? row.teamColor : null,
         };
       });
+    },
+  }),
+);
+
+/**
+ * Who has won the season's titles, and where.
+ *
+ * Decided means mathematically: after the deciding round nobody could catch
+ * the leader with everything still to run (lib/championship.ts). That is a
+ * fact about the order rounds were run in, which standings — a sum — cannot
+ * give, so this replays the season round by round.
+ */
+type ChampionFields = {
+  points: number;
+  gap: number;
+  raceSlug: string;
+  raceName: string;
+  grandsPrixLeft: number;
+};
+type DriverChampionShape = ChampionFields & { driver: DriverRow; team: TeamRow };
+type ConstructorChampionShape = ChampionFields & { team: TeamRow };
+type ChampionsShape = { driver: DriverChampionShape | null; constructor: ConstructorChampionShape | null };
+
+const DriverChampion = builder.objectRef<DriverChampionShape>('DriverChampion').implement({
+  fields: (t) => ({
+    driver: t.field({ type: Driver, resolve: (c) => c.driver }),
+    team: t.field({ type: Team, resolve: (c) => c.team }),
+    // Points and gap when it was decided, not at the end of the season.
+    points: t.exposeFloat('points'),
+    gap: t.exposeFloat('gap'),
+    raceSlug: t.exposeString('raceSlug'),
+    raceName: t.exposeString('raceName'),
+    grandsPrixLeft: t.exposeInt('grandsPrixLeft'),
+  }),
+});
+
+const ConstructorChampion = builder.objectRef<ConstructorChampionShape>('ConstructorChampion').implement({
+  fields: (t) => ({
+    team: t.field({ type: Team, resolve: (c) => c.team }),
+    // Points and gap when it was decided, not at the end of the season.
+    points: t.exposeFloat('points'),
+    gap: t.exposeFloat('gap'),
+    raceSlug: t.exposeString('raceSlug'),
+    raceName: t.exposeString('raceName'),
+    grandsPrixLeft: t.exposeInt('grandsPrixLeft'),
+  }),
+});
+
+const Champions = builder.objectRef<ChampionsShape>('Champions').implement({
+  fields: (t) => ({
+    driver: t.field({ type: DriverChampion, nullable: true, resolve: (c) => c.driver }),
+    constructor: t.field({ type: ConstructorChampion, nullable: true, resolve: (c) => c.constructor }),
+  }),
+});
+
+builder.queryField('champions', (t) =>
+  t.field({
+    type: Champions,
+    args: { season: t.arg.int({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      const [sessions, results] = await Promise.all([
+        ctx.db
+          .select({ id: races.id, slug: races.slug, type: races.type, status: races.status, name: meetings.name })
+          .from(races)
+          .innerJoin(meetings, eq(meetings.id, races.meetingId))
+          .where(and(eq(meetings.seasonYear, args.season), ne(races.status, 'CANCELLED')))
+          .orderBy(asc(races.date)),
+        ctx.db
+          .select({
+            raceId: raceResults.raceId,
+            points: raceResults.points,
+            driver: drivers,
+            team: teams,
+            teamColor: teamSeasons.color,
+          })
+          .from(raceResults)
+          .innerJoin(races, eq(races.id, raceResults.raceId))
+          .innerJoin(meetings, eq(meetings.id, races.meetingId))
+          .innerJoin(driverTeamAssignments, eq(driverTeamAssignments.id, raceResults.assignmentId))
+          .innerJoin(drivers, eq(drivers.id, driverTeamAssignments.driverId))
+          .innerJoin(teamSeasons, eq(teamSeasons.id, driverTeamAssignments.teamSeasonId))
+          .innerJoin(teams, eq(teams.id, teamSeasons.teamId))
+          .where(eq(meetings.seasonYear, args.season)),
+      ]);
+
+      const byRace = Map.groupBy(results, (row) => row.raceId);
+      const roundsFor = (key: (row: (typeof results)[number]) => string): ScoredRound[] =>
+        sessions.map((session) => {
+          const points = new Map<string, number>();
+          for (const row of byRace.get(session.id) ?? []) {
+            points.set(key(row), (points.get(key(row)) ?? 0) + row.points);
+          }
+          return { type: session.type, completed: session.status === 'COMPLETED', points };
+        });
+      const decide = (title: Title, key: (row: (typeof results)[number]) => string) =>
+        clinchedAt(roundsFor(key), (round) => maxRoundPoints(title, round.type, args.season));
+
+      const fields = (clinch: NonNullable<ReturnType<typeof decide>>): ChampionFields => ({
+        points: clinch.points,
+        gap: clinch.gap,
+        raceSlug: sessions[clinch.index].slug,
+        raceName: sessions[clinch.index].name,
+        grandsPrixLeft: clinch.grandsPrixLeft,
+      });
+      // The champion's colours as of the deciding round: their latest result up to it.
+      const latestRow = (match: (row: (typeof results)[number]) => boolean, upTo: number) => {
+        const scored = new Set(sessions.slice(0, upTo + 1).map((s) => s.id));
+        return results.filter((row) => scored.has(row.raceId) && match(row)).at(-1)
+          ?? results.find(match)!;
+      };
+
+      const driverClinch = decide('DRIVERS', (row) => row.driver.id);
+      const teamClinch = decide('CONSTRUCTORS', (row) => row.team.id);
+
+      let driver: DriverChampionShape | null = null;
+      if (driverClinch) {
+        const row = latestRow((r) => r.driver.id === driverClinch.leader, driverClinch.index);
+        driver = { ...fields(driverClinch), driver: row.driver, team: withSeasonColor(row.team, row.teamColor) };
+      }
+      let constructor: ConstructorChampionShape | null = null;
+      if (teamClinch) {
+        const row = latestRow((r) => r.team.id === teamClinch.leader, teamClinch.index);
+        constructor = { ...fields(teamClinch), team: withSeasonColor(row.team, row.teamColor) };
+      }
+      return { driver, constructor };
     },
   }),
 );

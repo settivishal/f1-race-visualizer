@@ -172,6 +172,13 @@ export type SeasonPulseQueryVariables = Exact<{
 
 export type SeasonPulseQuery = { seasonPulse: Array<{ round: number | null, name: string, slug: string | null, status: PulseRoundStatus, winnerCode: string | null, teamName: string | null, teamColor: string | null }> };
 
+export type ChampionsQueryVariables = Exact<{
+  season: number;
+}>;
+
+
+export type ChampionsQuery = { champions: { driver: { points: number, gap: number, raceSlug: string, raceName: string, grandsPrixLeft: number, driver: { code: string, name: string }, team: { name: string, color: string | null } } | null, constructor: { points: number, gap: number, raceSlug: string, raceName: string, grandsPrixLeft: number, team: { name: string, color: string | null } } | null } };
+
 export type RaceLibraryQueryVariables = Exact<{
   season?: number | null | undefined;
   search?: string | null | undefined;
@@ -796,6 +803,38 @@ export const SeasonPulseDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SeasonPulseQuery, SeasonPulseQueryVariables>;
+export const ChampionsDocument = new TypedDocumentString(`
+    query Champions($season: Int!) {
+  champions(season: $season) {
+    driver {
+      driver {
+        code
+        name
+      }
+      team {
+        name
+        color
+      }
+      points
+      gap
+      raceSlug
+      raceName
+      grandsPrixLeft
+    }
+    constructor {
+      team {
+        name
+        color
+      }
+      points
+      gap
+      raceSlug
+      raceName
+      grandsPrixLeft
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ChampionsQuery, ChampionsQueryVariables>;
 export const RaceLibraryDocument = new TypedDocumentString(`
     query RaceLibrary($season: Int, $search: String, $first: Int, $after: String, $before: String) {
   races(
