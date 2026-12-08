@@ -105,8 +105,8 @@ function ChampionCard({
           {decided.raceName}
         </Link>
         {left > 0 ? ` with ${left} ${left === 1 ? 'round' : 'rounds'} to spare` : ' at the final round'}
-        , <span className="tabular">{formatPoints(decided.gap)}</span> points clear on{' '}
-        <span className="tabular">{formatPoints(decided.points)}</span>.
+        , on <span className="tabular">{formatPoints(decided.points)}</span> points,{' '}
+        <span className="tabular">{formatPoints(decided.gap)}</span> clear of second.
       </p>
     </Card>
   );
