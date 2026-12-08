@@ -121,3 +121,36 @@ query SeasonPulse($season: Int!) {
     teamColor
   }
 }
+
+# The season's titles, once each is mathematically decided: the home page's
+# champions section, and the signal that the title race card has run its course.
+query Champions($season: Int!) {
+  champions(season: $season) {
+    driver {
+      driver {
+        code
+        name
+      }
+      team {
+        name
+        color
+      }
+      points
+      gap
+      raceSlug
+      raceName
+      grandsPrixLeft
+    }
+    constructor {
+      team {
+        name
+        color
+      }
+      points
+      gap
+      raceSlug
+      raceName
+      grandsPrixLeft
+    }
+  }
+}
