@@ -83,7 +83,7 @@ function ChampionCard({
 }) {
   const left = decided.grandsPrixLeft;
   return (
-    <Card className="p-7">
+    <Card flush className="flex flex-col p-7">
       <div className="flex items-center gap-3">
         <span
           className="h-12 w-1.5 shrink-0 rounded-full"
@@ -96,7 +96,7 @@ function ChampionCard({
           {detail ? <p className="text-sm text-muted">{detail}</p> : null}
         </div>
       </div>
-      <p className="mt-6 text-sm leading-6 text-muted">
+      <p className="mt-auto pt-6 text-sm leading-6 text-muted">
         Won at{' '}
         <Link
           href={`/races/${decided.raceSlug}`}
